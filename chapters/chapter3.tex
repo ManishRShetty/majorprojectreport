@@ -1,10 +1,113 @@
-\chapter{REQUIREMENTS}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 3
+% REQUIREMENTS
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{REQUIREMENTS}\label{chap:requirements}
 
 \onehalfspacing
 
-\section{Hardware Requirements}
-I an referring to \cite{10371327}
-\section{Software Requirements}
-\section{Functional Requirements}
-\section{Non-Functional Requirements}
-\section{Performance Requirements}
+This chapter outlines the comprehensive requirements governing the development, deployment, and operational evaluation of the ECG-based pre-arrest prediction prototype. The specifications encompass hardware configurations, software dependencies, functional capabilities, non-functional constraints, and performance parameters necessary to ensure reliable system operation.
+
+\section{Hardware Requirements}\label{sec:hw_requirements}
+
+The system is designed to execute inference locally on standard commodity workstations and clinical computing terminals without requiring specialized biomedical signal-acquisition hardware or dedicated high-performance computing clusters. Table~\ref{tab:hardware_requirements} details the minimum and recommended hardware specifications.
+
+\begin{table}[htbp]
+\centering
+\caption{System Hardware Requirements}
+\label{tab:hardware_requirements}
+\begin{tabularx}{\textwidth}{p{3.5cm} p{5.5cm} p{5.5cm}}
+\toprule
+\textbf{Component} & \textbf{Minimum Specification} & \textbf{Recommended Specification} \\
+\midrule
+\textbf{Processor (CPU)} & Dual-Core x86-64 Processor, $2.0\,\text{GHz}$ & Quad-Core Intel Core i5/i7 or AMD Ryzen 5, $\ge 2.5\,\text{GHz}$ \\
+\textbf{System Memory (RAM)} & $4\,\text{GB}$ DDR3/DDR4 & $8\,\text{GB}$ or $16\,\text{GB}$ DDR4 \\
+\textbf{Storage} & $2\,\text{GB}$ free disk space (HDD/SSD) & $10\,\text{GB}$ Solid State Drive (SSD) \\
+\textbf{Display Resolution} & $1280 \times 720$ pixels (HD) & $1920 \times 1080$ pixels (Full HD) \\
+\textbf{Input Devices} & Standard keyboard and mouse & Standard input peripherals \\
+\textbf{Network Interface} & Standard network card (optional, for local host web serving) & Integrated Ethernet / Wi-Fi adapter \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Software Requirements}\label{sec:sw_requirements}
+
+The software architecture is implemented in the Python programming ecosystem, leveraging specialized open-source biosignal, computer-vision, and machine-learning libraries. Table~\ref{tab:software_requirements} enumerates the primary software stack and deployment dependencies.
+
+\begin{table}[htbp]
+\centering
+\caption{System Software Stack and Component Roles}
+\label{tab:software_requirements}
+\begin{tabularx}{\textwidth}{p{3.8cm} p{3.2cm} p{7.5cm}}
+\toprule
+\textbf{Software Layer} & \textbf{Technology / Version} & \textbf{Operational Function} \\
+\midrule
+\textbf{Operating System} & Windows 10/11, Linux, or macOS & Base operating environment for Python runtime \\
+\textbf{Programming Language} & Python 3.10 / 3.11 & Core implementation language \\
+\textbf{Web Framework} & Flask 3.x & Lightweight HTTP server, REST endpoints, and UI rendering \\
+\textbf{Biosignal Library} & NeuroKit2 ($\ge 0.2.4$) & Digital filtering, baseline wander removal, QRS peak detection \\
+\textbf{Machine Learning} & scikit-learn ($\ge 1.2.0$) & Supervised model inference, preprocessing scaler pipelines \\
+\textbf{Image Processing} & OpenCV (cv2) / Pillow & Image ingestion, chromaticity estimation, trace segmentation \\
+\textbf{Numerical Computing} & NumPy, SciPy, Pandas & Array manipulations, matrix transformations, feature DataFrames \\
+\textbf{Model Serialization} & Joblib / Pickle & Loading persisted model weights, thresholds, and scalers \\
+\textbf{Data Visualization} & Matplotlib & Generation of R-peak sanity plots and verification figures \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Functional Requirements}\label{sec:functional_requirements}
+
+Functional requirements describe the specific services, transformations, and operational workflows executed by the prototype:
+
+\begin{enumerate}[label=\textbf{FR-\arabic*.}]
+    \item \textbf{Image Ingestion and Format Validation:} The system shall accept standard image formats (JPEG, PNG, BMP) uploaded via the web interface or REST API and validate file readability, color channel integrity, and spatial dimensions.
+    
+    \item \textbf{Temporal Duration Specification:} The system shall require the user to provide the recorded duration of the ECG waveform strip (in seconds) to synthesize a calibrated time vector and compute the effective sampling rate ($f_s = \frac{\text{width in pixels}}{\text{duration in seconds}}$).
+    
+    \item \textbf{Automated Heuristic Trace Digitization:} The system shall analyze the four corners of the uploaded image to infer the background chromaticity, extract foreground waveform pixels, average pixel heights across each column, invert the vertical coordinate system, and center the resulting trace at zero baseline.
+    
+    \item \textbf{Biosignal Preprocessing and R-Peak Detection:} The system shall pass the digitized signal to the NeuroKit2 biosignal engine to apply bandpass filtering and detect ventricular R-peaks with millisecond-level precision.
+    
+    \item \textbf{Cardiac Beat Gate Verification:} The system shall compute the total count of identified R-peaks and enforce a strict physiological constraint requiring a minimum of 150 valid beats. If the count is below 150, the pipeline shall reject the inference request and return an informative error message explaining that the recording is insufficient for reliable HRV derivation.
+    
+    \item \textbf{HRV Feature Engineering:} Upon passing the beat threshold, the system shall compute comprehensive HRV features (time-domain, frequency-domain, and nonlinear indices) and align the output columns with the pre-trained model schema.
+    
+    \item \textbf{Dual Inference Processing:}
+    \begin{itemize}
+        \item \textit{Legacy Mode:} Standardize features using the persisted scaler, compute classification probabilities, apply the calibrated threshold, and output a binary prediction: ``Normal'' or ``Pre-Arrest''.
+        \item \textit{Patient-Relative Mode:} Compute z-scores against the patient's historical baseline buffer, apply rolling smoothing, and output dynamic trajectory warnings.
+    \end{itemize}
+    
+    \item \textbf{Operational Sanity Plot Generation:} The system shall generate an inline diagnostic plot illustrating the reconstructed ECG segment with detected R-peaks highlighted, enabling user verification of signal fidelity.
+\end{enumerate}
+
+\section{Non-Functional Requirements}\label{sec:non_functional_requirements}
+
+Non-functional requirements specify operational qualities, usability constraints, and architectural characteristics:
+
+\begin{enumerate}[label=\textbf{NFR-\arabic*.}]
+    \item \textbf{Inference Latency:} End-to-end processing—from image reception through digitization, filtering, feature calculation, and prediction—shall execute within 3 seconds on standard dual-core desktop hardware for waveform strips containing up to 300 cardiac cycles.
+    
+    \item \textbf{Robustness and Graceful Degradation:} The application shall trap edge-case exceptions (e.g., zero peaks detected, degenerate flat-line images, invalid duration values, corrupted image headers) and return structured, informative HTTP 400/500 JSON error responses without crashing the server process.
+    
+    \item \textbf{Model Artifact Decoupling:} Persisted model artifacts (\code{.pkl}, \code{.joblib}, \code{.json}) shall be loaded into memory once at application startup rather than re-instantiated on every incoming request, maximizing throughput and conserving memory.
+    
+    \item \textbf{Clinical Transparency and Usability:} The web interface shall clearly present explicit disclaimers emphasizing that the system is an educational and research prototype and must not be used for autonomous clinical decision-making.
+    
+    \item \textbf{Modularity:} The codebase shall maintain strict structural separation between image processing (\code{src/image_to_signal.py}), feature engineering (\code{src/raw_to_hrv_features.py}), model inference, and web presentation layers.
+\end{enumerate}
+
+\section{Performance Requirements}\label{sec:performance_requirements}
+
+Performance requirements establish measurable operational boundaries:
+
+\begin{enumerate}[label=\textbf{PR-\arabic*.}]
+    \item \textbf{Minimum Spatial Resolution:} The input ECG image should possess a minimum horizontal resolution of 800 pixels to ensure sufficient trace continuity during column-wise centroid computation.
+    
+    \item \textbf{Temporal Window Constraint:} To satisfy the mandatory 150-beat threshold, input ECG strips must span at least 100 to 150 seconds under resting physiological heart rates ($60\text{--}90\,\text{bpm}$). Short-duration recordings (e.g., $10\,\text{s}$ standard clinical diagnostic strips) are deliberately flagged as insufficient to prevent statistically unreliable HRV calculations.
+    
+    \item \textbf{Memory Footprint:} The active Flask application, including loaded biosignal libraries and model artifacts, shall maintain a resident memory footprint below $500\,\text{MB}$ under single-user local inference.
+    
+    \item \textbf{Determinism:} Given identical image input files and duration parameters, the heuristic digitization and feature extraction modules shall produce mathematically deterministic output vectors across repeated runs.
+\end{enumerate}

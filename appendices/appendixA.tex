@@ -1,0 +1,137 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% APPENDIX A
+% SYSTEM INTERFACE, API SPECIFICATIONS, AND ARTIFACT DOCUMENTATION
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{SYSTEM INTERFACE AND TECHNICAL ARTIFACTS}\label{app:appendix_a}
+
+\onehalfspacing
+
+This appendix provides supplementary technical documentation regarding the web user interface layout, the REST API endpoints and data contracts, and the schemas of the serialized model artifacts.
+
+\section{Web User Interface Specification}\label{sec:app_ui_spec}
+
+The user-facing presentation layer is served by Flask via \code{templates/index.html}. It provides an intuitive, single-page interface for clinicians and researchers.
+
+\subsection{Interface Components}
+\begin{enumerate}
+    \item \textbf{Navigation and Header:} Displays the project title and an explicit warning disclaimer noting that the application is a research and educational prototype, not an approved medical device.
+    \item \textbf{Image Upload Control:} An HTML5 \code{<input type="file">} element accepting image formats (\code{.png}, \code{.jpg}, \code{.jpeg}, \code{.bmp}).
+    \item \textbf{Duration Input Field:} A numerical \code{<input type="number">} field where the user enters the total recording duration in seconds ($T > 0$).
+    \item \textbf{Execution Button:} Triggers a multipart form submission to the Flask backend.
+    \item \textbf{Prediction Outcome Card:} Renders the predicted classification:
+    \begin{itemize}
+        \item \textbf{Normal:} Rendered in green badge, indicating stable autonomic patterns.
+        \item \textbf{Pre-Arrest Warning:} Rendered in red alert styling, indicating detected autonomic decompensation.
+    \end{itemize}
+    \item \textbf{Diagnostics and Sanity Plot Container:} Displays the detected heart rate (bpm), total cardiac cycles identified, and an inline base64-encoded Matplotlib plot showing detected R-peaks overlaid on the reconstructed waveform.
+\end{enumerate}
+
+\section{REST API Specification}\label{sec:app_api_spec}
+
+The application exposes HTTP REST endpoints to support programmatic client integration.
+
+\subsection{Endpoint 1: Health Check and Dashboard Route}
+\begin{itemize}
+    \item \textbf{URL:} \code{/}
+    \item \textbf{Method:} \code{GET}
+    \item \textbf{Description:} Renders the main web interface dashboard.
+    \item \textbf{Response:} \code{200 OK} (text/html).
+\end{itemize}
+
+\subsection{Endpoint 2: Waveform Inference Route}
+\begin{itemize}
+    \item \textbf{URL:} \code{/predict}
+    \item \textbf{Method:} \code{POST}
+    \item \textbf{Content-Type:} \code{multipart/form-data}
+    \item \textbf{Request Parameters:}
+    \begin{itemize}
+        \item \code{file}: Binary image payload (required).
+        \item \code{duration}: Positive floating-point number representing recording duration in seconds (required).
+    \end{itemize}
+    \item \textbf{Success Response (200 OK):}
+    \begin{lstlisting}
+{
+  "status": "success",
+  "prediction": "Normal",
+  "risk_probability": 0.142,
+  "beats_detected": 178,
+  "mean_heart_rate_bpm": 71.2,
+  "sanity_plot_url": "/static/plots/sanity_check_run_104.png",
+  "validation_passed": true
+}
+    \end{lstlisting}
+    \item \textbf{Validation Error Response (400 Bad Request):}
+    \begin{lstlisting}
+{
+  "status": "error",
+  "error_type": "ValidationError",
+  "message": "Insufficient cardiac cycles: detected 84 beats, minimum 150 required.",
+  "validation_passed": false
+}
+    \end{lstlisting}
+\end{itemize}
+
+\section{Serialized Model Artifact Schemas}\label{sec:app_artifacts}
+
+The repository persists trained model states and preprocessing scalers across dedicated serialized files:
+
+\subsection{1. Schema: models/feature\_columns.json}
+Contains a JSON array of strings specifying the exact expected feature columns and their positional ordering, guaranteeing schema compatibility during DataFrame construction:
+\begin{lstlisting}
+[
+  "mean_rr",
+  "sdnn",
+  "rmssd",
+  "pnn50",
+  "vlf_power",
+  "lf_power",
+  "hf_power",
+  "lf_hf_ratio",
+  "sd1",
+  "sd2",
+  "sd_ratio"
+]
+\end{lstlisting}
+
+\subsection{2. Configuration: models/chosen\_threshold.json}
+Stores the empirically calibrated decision threshold $\theta_{\text{chosen}}$ established during ROC curve optimization:
+\begin{lstlisting}
+{
+  "threshold": 0.45,
+  "metric_optimized": "f1_score",
+  "evaluation_date": "retrospective_split"
+}
+\end{lstlisting}
+
+\subsection{3. Scaler Artifact: models/feature\_scaler.pkl}
+A serialized \code{StandardScaler} instance containing the mean ($\boldsymbol{\mu}$) and scale ($\boldsymbol{\sigma}$) vectors learned from the training population.
+
+\subsection{4. Predictor Pipeline: NewModel/pre\_arrest\_predictor.joblib}
+A serialized classifier pipeline trained to ingest patient-relative z-score feature trajectories and output longitudinal pre-arrest probability estimates.
+
+\section{Software Environment Specification}\label{sec:app_environment}
+
+Table~\ref{tab:app_requirements_txt} outlines the reference Python package environment.
+
+\begin{table}[htbp]
+\centering
+\caption{Reference Software Dependencies (requirements.txt)}
+\label{tab:app_requirements_txt}
+\begin{tabularx}{\textwidth}{p{4.5cm} p{3.0cm} p{7.5cm}}
+\toprule
+\textbf{Package Name} & \textbf{Pin / Minimum} & \textbf{Functional Role} \\
+\midrule
+\code{Flask} & $\ge 3.0.0$ & Lightweight web serving framework \\
+\code{neurokit2} & $\ge 0.2.4$ & Biosignal cleaning and QRS peak detection \\
+\code{numpy} & $\ge 1.24.0$ & Numerical arrays and vector mathematics \\
+\code{pandas} & $\ge 2.0.0$ & Structured feature DataFrame manipulation \\
+\code{scipy} & $\ge 1.10.0$ & Signal processing, filtering, and interpolation \\
+\code{scikit-learn} & $\ge 1.2.0$ & Supervised model inference and scaling \\
+\code{joblib} & $\ge 1.3.0$ & Model artifact serialization and loading \\
+\code{opencv-python} & $\ge 4.8.0$ & Image manipulation and pixel extraction \\
+\code{pillow} & $\ge 10.0.0$ & Image ingestion and formatting \\
+\code{matplotlib} & $\ge 3.7.0$ & Sanity plot generation and rendering \\
+\bottomrule
+\end{tabularx}
+\end{table}

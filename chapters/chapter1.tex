@@ -3,40 +3,117 @@
 % INTRODUCTION
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\chapter{INTRODUCTION}\label{INTRODUCTION}
-
-\label{chap:introduction}
+\chapter{INTRODUCTION}\label{chap:introduction}
 
 \onehalfspacing
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\section{Introduction} \label{Introduction}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Background and Motivation}\label{sec:background}
 
-I am referring introduction which 
-is section \ref{Introduction} in 
-the chapter \ref{INTRODUCTION}.This is 
-the Table. \ref{tab:sample}. 
-This text is justified.
+Cardiovascular diseases (CVDs) constitute the leading cause of morbidity and mortality across the globe, accounting for approximately 17.9 million deaths annually according to the World Health Organization. Among critical acute cardiovascular manifestations, sudden cardiac arrest (SCA) represents a catastrophic medical emergency characterised by the abrupt cessation of mechanical cardiac pump function. If cardiopulmonary resuscitation (CPR) and electrical defibrillation are not administered within minutes of arrest onset, irreversible cerebral hypoxia and biological death inevitably ensue. 
 
-\subsection{How to create tables} \label{How to create tables}
+In clinical pathophysiology, it is essential to distinguish between \textit{Acute Myocardial Infarction} (AMI, colloquially termed a ``heart attack'') and \textit{Cardiac Arrest}. An acute myocardial infarction is primarily a localized ischemic condition arising from the acute occlusion of a coronary artery, leading to myocardial tissue necrosis. In contrast, cardiac arrest is an electrophysiological and hemodynamic collapse, often triggered by malignant ventricular arrhythmias (such as ventricular tachycardia or ventricular fibrillation) or extreme asystolic autonomic failure. While severe myocardial ischemia frequently precipitates cardiac arrest, cardiac arrest can equally develop from non-ischemic cardiomyopathies, channelopathies, severe metabolic imbalances, or autonomic decompensation.
 
-\begin{table}[htbp]
-\centering
-\caption{Sample Table}
-\label{tab:sample}
+The term \textit{pre-cardiac arrest} refers to the unstable physiological window of decompensation preceding overt cardiovascular collapse. During this critical latent period, the body's autonomic nervous system attempts to maintain circulatory homeostasis through compensatory sympathetic activation and parasympathetic withdrawal. These physiological fluctuations are reflected directly in the timing variations of cardiac depolarization cycles, measurable non-invasively through the electrocardiogram (ECG) and quantified via Heart Rate Variability (HRV) metrics \cite{camm1996heart, acharya2006heart}. 
 
-\begin{tabular}{l l l}
-\toprule
-Column 1 & Column 2 & Column 3 \\
-\midrule
-Data 1   & Data 2   & Data 3   \\
-Data 4   & Data 5   & Data 6   \\
-Data 7   & Data 8   & Data 9   \\
-\bottomrule
-\end{tabular}
+Conventional continuous clinical monitoring relies heavily on multi-parameter hospital bedside monitors or dedicated telemetry infrastructure. In peripheral health centers, emergency transport units, outpatient consultations, and resource-constrained environments, continuous digital telemetry is frequently unavailable. Clinicians and emergency responders often evaluate paper-printed rhythm strips or screen-captured digital waveform plots rendered on diagnostic consoles, mobile monitors, or telemedicine portals. 
 
-\end{table}
+The motivation of this undergraduate major project is to explore the engineering feasibility of an end-to-end automated software prototype capable of bridging the gap between static ECG waveform plot images and intelligent predictive analytics. By developing a multi-stage computational pipeline that extracts discrete one-dimensional time-series signals from graphical ECG plot captures, identifies fiducial cardiac cycles, computes standardized HRV features, and executes machine learning inference, the project investigates how computational tools can assist in preliminary pre-arrest risk estimation.
 
-\subsection{How to write figures}\label{How to write figures}
-In section \ref{How to write figures}
+\section{Problem Statement}\label{sec:problem_statement}
+
+Early detection of impending cardiac arrest is notoriously difficult because standard visual inspection of rhythm strips can overlook subtle micro-fluctuations in autonomic cardiac regulation. Furthermore, existing clinical machine learning systems generally require direct digital ingestion of raw voltage signals recorded through specialized biomedical hardware and proprietary file formats (such as EDF, DICOM-ECG, or raw binary telemetry streams).
+
+When presented with visual representations—such as an image screenshot of an ECG monitor or a photo of a rhythm plot—standard biosignal toolkits cannot operate directly. Consequently, there is an unmet engineering challenge:
+\begin{enumerate}[label=(\roman*)]
+    \item How can a non-calibrated, graphical image of an ECG waveform be reliably segmented and transformed into a discrete one-dimensional time-series signal without hardware telemetry access?
+    \item How can heart rate variability features be computed accurately from a reconstructed waveform that lacks physical calibration, and what minimum physiological cycle thresholds must be enforced to maintain mathematical validity?
+    \item How can machine learning models be structured to categorize pre-arrest risk states, both at a static population level and through personalized, patient-relative longitudinal trajectories?
+\end{enumerate}
+
+This project addresses these challenges by developing a complete computational framework that automates image trace extraction, signal filtering, R-peak localization, HRV metric computation, and classification into normal or pre-arrest risk categories.
+
+\section{Project Objectives}\label{sec:objectives}
+
+The core engineering and scientific objectives of this major project are defined as follows:
+
+\begin{enumerate}[label=\textbf{1.}]
+    \item \textbf{Image-Based Trace Digitization:} Design and implement a heuristic computer-vision algorithm capable of extracting a one-dimensional time-series signal from a two-dimensional ECG plot image by estimating background chromaticity, isolating waveform pixels, and computing column-wise spatial centroids.
+    
+    \item \textbf{Biosignal Filtering and R-Peak Localization:} Integrate biomedical signal-processing routines via the open-source NeuroKit2 library to perform bandpass noise filtering, eliminate baseline wander, and localize QRS ventricular depolarization complexes (R-peaks) accurately.
+    
+    \item \textbf{Physiological Validation and HRV Engineering:} Formulate an automated feature-extraction pipeline that validates input signal length, enforces a physiologically sound minimum threshold of at least 150 valid cardiac cycles, and extracts time-domain, frequency-domain, and nonlinear HRV descriptors.
+    
+    \item \textbf{Machine Learning Predictive Modeling:} Investigate dual predictive paradigms:
+    \begin{itemize}
+        \item A \textit{Legacy Pipeline} employing persisted supervised learning models, pre-computed feature scalers, and decision thresholds for cross-sectional binary classification (Normal vs. Pre-Arrest).
+        \item A \textit{Patient-Relative Pipeline} (NewModel) introducing historical z-score transformations, expanding individual baselines, and rolling risk smoothing to track patient-specific physiological deterioration over time.
+    \end{itemize}
+    
+    \item \textbf{Web-Based Prototype Deployment and Explainability:} Deploy an interactive Flask web application that accepts user-supplied waveform plot images and acquisition durations, executes inference, and renders the predicted risk state alongside a visual beat-detection sanity plot to provide operational transparency.
+    
+    \item \textbf{Scientific and Technical Critical Evaluation:} Conduct a rigorous academic analysis of the system's performance, digitization fidelity, heuristic limitations, dataset provenance, and clinical validity boundaries.
+\end{enumerate}
+
+\section{Scope and Assumptions}\label{sec:scope_assumptions}
+
+To ensure academic integrity and realistic engineering expectations, the operational scope and baseline assumptions of the project are explicitly defined:
+
+\subsection{Project Scope}
+\begin{itemize}
+    \item The system is developed and evaluated strictly as an \textbf{exploratory engineering prototype} and educational research platform; it is \textbf{not} a certified, clinically validated medical diagnostic device.
+    \item The processing pipeline is designed for single-lead continuous ECG strips. Spatial 12-lead vector analysis, ST-segment elevation mapping, and localized anatomical infarct localization lie outside the prototype scope.
+    \item The model focuses specifically on categorizing recordings into operational classes defined during training (Normal Sinus Rhythm vs. Pre-Arrest / Sudden Cardiac Death recordings obtained from public PhysioNet archives).
+\end{itemize}
+
+\subsection{Operational Assumptions}
+\begin{itemize}
+    \item Input images are assumed to be clean digital waveform screenshots with relatively uniform background chromaticity and sufficient contrast between the trace and the surrounding canvas.
+    \item Because graphical images lack intrinsic time-base metadata, the total temporal duration of the recorded waveform strip (in seconds) must be manually supplied by the user at the time of upload to establish an effective sampling rate ($f_s$).
+    \item The input recording must contain a sufficient number of cardiac cycles ($\ge 150$ beats) to permit valid mathematical derivation of statistical and frequency-domain HRV metrics.
+\end{itemize}
+
+\section{Significance of ECG and HRV Analysis}\label{sec:significance}
+
+The electrocardiogram represents the surface electrical manifestation of myocardial depolarization and repolarization sequences. While conventional clinical ECG interpretation focuses heavily on morphological waveforms—namely the P-wave (atrial depolarization), the QRS complex (ventricular depolarization), and the T-wave (ventricular repolarization)—Heart Rate Variability (HRV) investigates the minute fluctuations between consecutive normal-to-normal (NN) or R-to-R peak intervals over time \cite{camm1996heart}.
+
+HRV serves as a direct window into the balance between sympathetic and parasympathetic (vagal) branches of the autonomic nervous system. In healthy individuals, robust autonomic tone generates high heart rate variability, reflecting an adaptable cardiovascular control loop capable of responding dynamically to physiological stressors. Conversely, severe autonomic blunting, characterized by a marked reduction in HRV parameters such as SDNN (Standard Deviation of NN intervals) and RMSSD (Root Mean Square of Successive Differences), has been clinically correlated with impending hemodynamic collapse, ventricular electrical instability, and elevated mortality following acute myocardial damage \cite{algra1993heart, bigger1992frequency}. 
+
+By translating raw waveform images into structured HRV feature vectors, machine learning algorithms can detect non-obvious patterns of autonomic deterioration that precede catastrophic arrest rhythms.
+
+\section{Limitations of the Intended Prediction Task}\label{sec:task_limitations}
+
+A critical responsibility of academic biomedical engineering is to avoid overinterpreting predictive labels. The following fundamental distinctions must be recognized:
+
+\begin{enumerate}
+    \item \textbf{Pre-Arrest vs. Myocardial Infarction:} While the formal undergraduate project title refers to ``Detection of Heart Attack in Pre-Cardiac Arrest Cases,'' the underlying technical implementation evaluates whether an ECG segment exhibits autonomic characteristics of a \textit{pre-arrest risk state}. It does not detect coronary arterial thrombi or acute ST-elevation myocardial infarction (STEMI). Equating an HRV-based pre-arrest classification with an acute myocardial infarction diagnosis is medically invalid.
+    
+    \item \textbf{Absence of Physical Calibration:} The heuristic image-digitization module extracts geometric pixel coordinates rather than physically calibrated voltages (in millivolts, mV). Amplitude-dependent morphological markers (such as ST-segment elevation or depression, pathological Q-waves, and T-wave inversions) cannot be reliably evaluated without standardized $10\,\text{mm/mV}$ calibration pulses.
+    
+    \item \textbf{Lead and Spatial Constraints:} Single-lead rhythm monitoring cannot provide the comprehensive multi-vector perspective required to localize regional ischemia or confirm anatomical coronary artery pathology.
+    
+    \item \textbf{Generalization Boundaries:} Model training is anchored in retrospective public data archives (e.g., MIT-BIH NSRDB and SDDB). The performance of the prototype on prospective patient cohorts across diverse clinical environments, varying sampling equipment, and real-world noisy paper printouts remains unvalidated.
+\end{enumerate}
+
+\section{Report Organization}\label{sec:organization}
+
+The remainder of this major project report is organized as follows:
+
+\begin{itemize}
+    \item \textbf{Chapter 2 (Literature Survey):} Reviews scientific literature on ECG signal processing, QRS detection, HRV standards, optical ECG digitization, machine learning in cardiovascular risk stratification, and patient-relative monitoring, concluding with a research gap analysis.
+    
+    \item \textbf{Chapter 3 (Requirements):} Specifies the functional, non-functional, performance, hardware, and software requirements governing the prototype system.
+    
+    \item \textbf{Chapter 4 (Methodology):} Details the dataset provenance, mathematical formulations of the image-digitization heuristic, NeuroKit2 filtering, R-peak localization, HRV feature extraction, and patient-relative z-score baseline modeling.
+    
+    \item \textbf{Chapter 5 (Design):} Presents the high-level system architecture, dual-pipeline comparison, Data Flow Diagrams (Level 0, 1, and 2), Use Case model, and modular software decomposition.
+    
+    \item \textbf{Chapter 6 (Implementation):} Explains the core algorithms, flowcharts, and procedural pseudocode implementing image digitization, beat gating, and model inference.
+    
+    \item \textbf{Chapter 7 (Testing):} Documents black box and white box test suites, boundary condition assessments (including the 150-beat threshold), and testing outcomes.
+    
+    \item \textbf{Chapter 8 (Results and Discussion):} Evaluates the documented predictive performance, analyzes beat-detection sanity plots, compares static versus longitudinal modeling, and discusses engineering limitations and clinical validity constraints.
+    
+    \item \textbf{Chapter 9 (Conclusions and Future Scope):} Summarizes project contributions, recaps key architectural insights, and proposes future enhancements including canonical model unification, calibrated grid digitization, and MLOps deployment.
+    
+    \item \textbf{References \& Appendix:} Provides full bibliographic citations and supplementary technical specifications, API contracts, and interface artifacts.
+\end{itemize}

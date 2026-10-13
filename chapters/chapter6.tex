@@ -1,7 +1,168 @@
-\chapter{IMPLEMENTATION}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 6
+% IMPLEMENTATION
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{IMPLEMENTATION}\label{chap:implementation}
 
 \onehalfspacing
 
-\section{Algorithm}
-\section{Flow chart}
-\section{Pseudo Code}
+This chapter details the technical implementation of the ECG pre-arrest risk prediction prototype. It describes the mathematical algorithms governing image trace extraction, biosignal filtering, and feature derivation, illustrates the operational flowchart, and presents formal algorithmic pseudocode.
+
+\section{Algorithm}\label{sec:algorithms}
+
+The operational logic is realized through four interconnected algorithms:
+
+\subsection{Algorithm 1: Heuristic Waveform Digitization}
+The objective of this algorithm is to recover a one-dimensional discrete amplitude series $s(x)$ from a two-dimensional RGB image $\mathbf{I} \in \mathbb{R}^{H \times W \times 3}$:
+\begin{enumerate}
+    \item \textbf{Corner Sampling:} Extract four $10 \times 10$ pixel patches at the canvas boundaries: top-left, top-right, bottom-left, and bottom-right.
+    \item \textbf{Background Median Estimation:} Compute the median color vector $\mathbf{c}_{\text{bg}} = [R_{\text{bg}}, G_{\text{bg}}, B_{\text{bg}}]^T$ across all sampled corner pixels.
+    \item \textbf{Color Distance Thresholding:} Compute the Euclidean distance $d(x, y) = \|\mathbf{I}(x, y) - \mathbf{c}_{\text{bg}}\|_2$ for every coordinate $(x, y)$. Pixels exceeding a threshold $\theta_{\text{color}}$ are marked as candidate trace pixels.
+    \item \textbf{Column-Wise Averaging:} For each horizontal column $x \in \{0, \dots, W-1\}$, calculate the vertical centroid $y(x) = \text{mean}(\{y \mid (x, y) \text{ is trace}\})$.
+    \item \textbf{Inversion and Centering:} Invert the vertical index $s_{\text{raw}}(x) = H - y(x)$ and subtract the temporal mean: $s(x) = s_{\text{raw}}(x) - \overline{s_{\text{raw}}}$.
+    \item \textbf{Time-Base Synthesis:} Assign sampling frequency $f_s = W / T$, where $T$ is the user-supplied duration in seconds.
+\end{enumerate}
+
+\subsection{Algorithm 2: Biosignal Filtering and Fiducial Peak Detection}
+This algorithm conditions the raw synthesized trace and identifies ventricular depolarization events:
+\begin{enumerate}
+    \item Apply a zero-phase 4th-order Butterworth bandpass filter ($0.5\text{--}40\,\text{Hz}$) to eliminate baseline wander and high-frequency noise.
+    \item Apply NeuroKit2's Pan-Tompkins QRS detector to evaluate squared derivatives and localized adaptive energy thresholds.
+    \item Extract the sequence of R-peak indices $\mathcal{R} = \{t_1, t_2, \dots, t_N\}$.
+    \item \textbf{Cycle Count Validation:} Assert the physiological constraint $N \ge 150$. If $N < 150$, immediately raise a validation exception and terminate downstream processing.
+\end{enumerate}
+
+\subsection{Algorithm 3: Comprehensive HRV Feature Computation}
+From the validated beat timings, compute the inter-beat intervals $RR_i = t_{i+1} - t_i$:
+\begin{enumerate}
+    \item \textbf{Time-Domain:} Compute $\overline{RR}$, SDNN, RMSSD, and pNN50.
+    \item \textbf{Frequency-Domain:} Interpolate the irregular interval series to a uniform $4\,\text{Hz}$ grid, apply Welch's periodogram with a Hamming window, and integrate spectral power across VLF ($0.0033\text{--}0.04\,\text{Hz}$), LF ($0.04\text{--}0.15\,\text{Hz}$), and HF ($0.15\text{--}0.4\,\text{Hz}$) bands. Compute the $\text{LF}/\text{HF}$ ratio.
+    \item \textbf{Nonlinear Dynamics:} Construct the Poincaré scatter plot ($RR_i$ vs $RR_{i+1}$) and calculate ellipse dispersion metrics $SD_1$, $SD_2$, and the ratio $SD_1 / SD_2$.
+    \item Assemble all metrics into a feature vector $\mathbf{x}_{\text{hrv}}$ and align columns against \code{models/feature_columns.json}.
+\end{enumerate}
+
+\subsection{Algorithm 4: Patient-Relative Z-Score Baseline Tracking}
+For longitudinal monitoring under Pipeline B:
+\begin{enumerate}
+    \item Ingest feature vector $\mathbf{x}_t$ at session $t$ into the patient history buffer $\mathcal{H}_t$.
+    \item Update historical mean vector $\overline{\boldsymbol{\mu}}_t$ and standard deviation vector $\mathbf{s}_t$.
+    \item Compute personalized z-scores $\mathbf{z}_{\text{rel}, t} = (\mathbf{x}_t - \overline{\boldsymbol{\mu}}_t) / (\mathbf{s}_t + \epsilon)$.
+    \item Apply a rolling window moving average over the prior $W_{\text{roll}}$ observations to produce smoothed risk vector $\mathbf{z}_{\text{smooth}, t}$.
+    \item Execute the patient-relative classifier to generate trajectory deviation warnings.
+\end{enumerate}
+
+\section{Flow chart}\label{sec:flowchart}
+
+Figure~\ref{fig:implementation_flowchart} depicts the end-to-end operational execution logic of the application.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    startstop/.style={rectangle, rounded corners, draw=black, fill=red!10, text width=2.8cm, align=center, minimum height=0.9cm, font=\small\bfseries},
+    io/.style={trapezium, trapezium left angle=70, trapezium right angle=110, draw=black, fill=blue!10, text width=3.2cm, align=center, minimum height=0.9cm, font=\small\bfseries},
+    process/.style={rectangle, draw=black, fill=yellow!12, text width=3.5cm, align=center, minimum height=0.9cm, font=\small\bfseries},
+    decision/.style={diamond, draw=black, fill=green!12, text width=2.2cm, align=center, aspect=1.8, font=\small\bfseries},
+    arrow/.style={thick, ->, >=stealth}
+]
+    \node (start) [startstop] {Start Inference Request};
+    \node (input) [io, below of=start, node distance=1.3cm] {Upload Image $\mathbf{I}$, Duration $T$};
+    \node (digitize) [process, below of=input, node distance=1.3cm] {Execute Heuristic Trace Extraction};
+    \node (filter) [process, below of=digitize, node distance=1.3cm] {NeuroKit2 Bandpass Filter \& QRS Detection};
+    \node (dec_beats) [decision, below of=filter, node distance=1.7cm] {$N \ge 150$?};
+    \node (err_beats) [startstop, right of=dec_beats, node distance=4.5cm, fill=red!20] {Error: Insufficient Beats ($N < 150$)};
+    \node (hrv) [process, below of=dec_beats, node distance=1.8cm] {Extract Time, Freq, Nonlinear HRV};
+    \node (dec_mode) [decision, below of=hrv, node distance=1.8cm] {Pipeline?};
+    \node (legacy) [process, left of=dec_mode, node distance=4.0cm] {Scale Vector \& Apply Decision Threshold};
+    \node (newmodel) [process, right of=dec_mode, node distance=4.0cm] {Update Baseline \& Compute Z-Score};
+    \node (output) [io, below of=dec_mode, node distance=2.0cm] {Render Risk Status \& Sanity Plot};
+    \node (stop) [startstop, below of=output, node distance=1.3cm] {End Request};
+
+    \draw [arrow] (start) -- (input);
+    \draw [arrow] (input) -- (digitize);
+    \draw [arrow] (digitize) -- (filter);
+    \draw [arrow] (filter) -- (dec_beats);
+    \draw [arrow] (dec_beats) -- node[above, font=\footnotesize] {No} (err_beats);
+    \draw [arrow] (dec_beats) -- node[right, font=\footnotesize] {Yes} (hrv);
+    \draw [arrow] (hrv) -- (dec_mode);
+    \draw [arrow] (dec_mode) -- node[above, font=\footnotesize] {Legacy} (legacy);
+    \draw [arrow] (dec_mode) -- node[above, font=\footnotesize] {NewModel} (newmodel);
+    \draw [arrow] (legacy) |- (output);
+    \draw [arrow] (newmodel) |- (output);
+    \draw [arrow] (output) -- (stop);
+\end{tikzpicture}
+\caption{System Operational Execution Flowchart}
+\label{fig:implementation_flowchart}
+\end{figure}
+
+\section{Pseudo Code}\label{sec:pseudocode}
+
+The procedural logic is formalized in Algorithms~\ref{alg:image_digitization}, \ref{alg:hrv_extraction}, and \ref{alg:patient_relative}.
+
+\begin{algorithm}[htbp]
+\caption{Heuristic ECG Waveform Digitization}
+\label{alg:image_digitization}
+\begin{algorithmic}[1]
+\Require Image matrix $\mathbf{I} \in \mathbb{R}^{H \times W \times 3}$, Duration $T > 0$
+\Ensure 1D centered signal $s$, Sampling rate $f_s$
+\State Sample corner pixel patches $\mathcal{C}_{\text{corners}}$ of size $10 \times 10$ from the four image vertices
+\State $\mathbf{c}_{\text{bg}} \gets \text{median}(\mathcal{C}_{\text{corners}}, \text{axis}=0)$
+\State Initialize array $s_{\text{raw}}$ of length $W$
+\For{$x = 0$ \textbf{to} $W-1$}
+    \State $\mathcal{Y}_x \gets \emptyset$
+    \For{$y = 0$ \textbf{to} $H-1$}
+        \If{$\|\mathbf{I}(x, y) - \mathbf{c}_{\text{bg}}\|_2 > \theta_{\text{color}}$}
+            \State $\mathcal{Y}_x \gets \mathcal{Y}_x \cup \{y\}$
+        \EndIf
+    \EndFor
+    \If{$\mathcal{Y}_x \neq \emptyset$}
+        \State $y(x) \gets \frac{1}{|\mathcal{Y}_x|} \sum_{y \in \mathcal{Y}_x} y$
+    \Else
+        \State $y(x) \gets \text{InterpolateFromNeighbors}(x)$
+    \EndIf
+    \State $s_{\text{raw}}[x] \gets H - y(x)$ \Comment{Invert vertical coordinate}
+\EndFor
+\State $\overline{s} \gets \frac{1}{W} \sum_{x=0}^{W-1} s_{\text{raw}}[x]$
+\State $s \gets s_{\text{raw}} - \overline{s}$ \Comment{Zero-center baseline}
+\State $f_s \gets W / T$
+\State \Return $s, f_s$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htbp]
+\caption{ECG Signal Filtering, Peak Detection, and HRV Extraction}
+\label{alg:hrv_extraction}
+\begin{algorithmic}[1]
+\Require 1D signal $s$, Sampling rate $f_s$
+\Ensure HRV Feature DataFrame $\mathbf{X}_{\text{hrv}}$
+\State $s_{\text{clean}} \gets \text{NeuroKit2.ecg\_clean}(s, \text{sampling\_rate}=f_s, \text{method}=\text{``butterworth''})$
+\State $\mathcal{R}_{\text{peaks}} \gets \text{NeuroKit2.ecg\_peaks}(s_{\text{clean}}, \text{sampling\_rate}=f_s)$
+\State $N \gets \text{len}(\mathcal{R}_{\text{peaks}})$
+\If{$N < 150$}
+    \State \textbf{throw} \text{ValidationError}(``Insufficient cardiac cycles: detected '' $+ N +$ `` beats, minimum 150 required.'')
+\EndIf
+\State $RR \gets \text{diff}(\mathcal{R}_{\text{peaks}}) / f_s$ \Comment{Compute RR intervals in seconds}
+\State $\mathbf{X}_{\text{time}} \gets \text{ComputeTimeDomainMetrics}(RR)$
+\State $\mathbf{X}_{\text{freq}} \gets \text{ComputeFrequencyDomainMetrics}(RR)$
+\State $\mathbf{X}_{\text{nonlinear}} \gets \text{ComputePoincareMetrics}(RR)$
+\State $\mathbf{X}_{\text{hrv}} \gets \text{Concatenate}(\mathbf{X}_{\text{time}}, \mathbf{X}_{\text{freq}}, \mathbf{X}_{\text{nonlinear}})$
+\State $\mathbf{X}_{\text{aligned}} \gets \text{AlignColumns}(\mathbf{X}_{\text{hrv}}, \text{``models/feature\_columns.json''})$
+\State \Return $\mathbf{X}_{\text{aligned}}$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htbp]
+\caption{Patient-Relative Longitudinal Inference (NewModel)}
+\label{alg:patient_relative}
+\begin{algorithmic}[1]
+\Require Current feature vector $\mathbf{x}_t$, Patient history buffer $\mathcal{H}_{t-1}$, Pipeline $M$
+\Ensure Risk classification, Smoothed risk index $\hat{r}_t$
+\State Append $\mathbf{x}_t$ to patient history buffer: $\mathcal{H}_t \gets \mathcal{H}_{t-1} \cup \{\mathbf{x}_t\}$
+\State Compute expanding baseline: $\overline{\boldsymbol{\mu}}_t \gets \text{mean}(\mathcal{H}_t)$, $\mathbf{s}_t \gets \text{std}(\mathcal{H}_t)$
+\State Compute relative z-score vector: $\mathbf{z}_t \gets (\mathbf{x}_t - \overline{\boldsymbol{\mu}}_t) / (\mathbf{s}_t + 10^{-6})$
+\State Compute rolling smoothed vector $\mathbf{z}_{\text{smooth}, t}$ over last $W_{\text{roll}}$ points
+\State $\hat{p}_t \gets M.\text{predict\_proba}(\mathbf{z}_{\text{smooth}, t})$
+\State $\text{RiskState} \gets \mathbb{I}(\hat{p}_t > \theta_{\text{risk}})$
+\State \Return $\text{RiskState}, \hat{p}_t$
+\end{algorithmic}
+\end{algorithm}

@@ -1,13 +1,229 @@
-\chapter{DESIGN}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 5
+% DESIGN
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{DESIGN}\label{chap:design}
 
 \onehalfspacing
 
-\section{Architecture}
+This chapter details the architectural and structural design of the ECG-based pre-arrest prediction prototype. It establishes the high-level system architecture, provides multi-level Data Flow Diagrams (DFD), details the Use Case model, and delineates the modular software component design, with particular emphasis on analyzing the differences between the legacy and newer model pipelines.
 
-This is the first reference \cite{8876896}
+\section{Architecture}\label{sec:architecture}
 
+The system employs a multi-tiered, decoupled service architecture designed to separate client presentation, web routing, biosignal computation, and machine learning inference. Figure~\ref{fig:system_architecture} illustrates the four primary architectural layers.
 
-I am referring to this article \cite{8876906}
-\section{DFD}
-\section{Use case}
-\section{Module design}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    box/.style={rectangle, draw=black!80, fill=blue!6, rounded corners, minimum height=1.0cm, minimum width=3.4cm, text width=3.2cm, align=center, font=\small\bfseries},
+    layer/.style={rectangle, draw=black!40, dashed, fill=gray!4, rounded corners, inner sep=0.35cm},
+    arrow/.style={thick, ->, >=stealth}
+]
+    % Presentation Layer
+    \node (ui) [box, fill=teal!10] {Web UI\\(Browser / HTML5)};
+    \node (plot_ui) [box, fill=teal!10, right=0.8cm of ui] {Sanity Beat Plot\\(Visual Inspection)};
+    
+    % Application Layer
+    \node (flask) [box, fill=orange!10, below=1.2cm of ui] {Flask Web Application\\(\texttt{app.py} / \texttt{main.py})};
+    \node (api) [box, fill=orange!10, below=1.2cm of plot_ui] {REST API Endpoints\\(JSON Ingestion/Egress)};
+    
+    % Core Processing Layer
+    \node (img_mod) [box, fill=purple!10, below=1.2cm of flask] {Image Digitization\\(\texttt{src/image\_to\_signal.py})};
+    \node (sig_mod) [box, fill=purple!10, below=1.2cm of api] {Biosignal \& HRV Engine\\(\texttt{src/raw\_to\_hrv\_features.py})};
+    
+    % Inference & Persistence Layer
+    \node (legacy_ml) [box, fill=red!10, below=1.2cm of img_mod] {Legacy Model Artifacts\\(\texttt{models/*.pkl}, \texttt{*.json})};
+    \node (new_ml) [box, fill=red!10, below=1.2cm of sig_mod] {NewModel Pipeline\\(\texttt{NewModel/*.joblib}, z-score)};
+
+    % Layer Containers
+    \begin{scope}[on background layer]
+        \node [layer, fit=(ui) (plot_ui), label=above:\textbf{Tier 1: Presentation Layer}] {};
+        \node [layer, fit=(flask) (api), label=above:\textbf{Tier 2: Application \& Service Layer}] {};
+        \node [layer, fit=(img_mod) (sig_mod), label=above:\textbf{Tier 3: Core Signal Processing Layer}] {};
+        \node [layer, fit=(legacy_ml) (new_ml), label=below:\textbf{Tier 4: Model Inference \& Artifact Persistence}] {};
+    \end{scope}
+
+    % Connections
+    \draw [arrow] (ui) -- (flask);
+    \draw [arrow] (flask) -- (plot_ui);
+    \draw [arrow] (flask) -- (img_mod);
+    \draw [arrow] (img_mod) -- (sig_mod);
+    \draw [arrow] (sig_mod) -- (legacy_ml);
+    \draw [arrow] (sig_mod) -- (new_ml);
+    \draw [arrow] (legacy_ml) -| (flask);
+    \draw [arrow] (new_ml) -| (api);
+\end{tikzpicture}
+\caption{Multi-Tier System Architecture of the Pre-Arrest Prediction Framework}
+\label{fig:system_architecture}
+\end{figure}
+
+\subsection{Architectural Analysis of the Dual Pipelines}
+An important architectural discovery documented in the project review is that the repository contains two distinct, coexisting model pipelines rather than a single unified production model:
+
+\begin{enumerate}
+    \item \textbf{Pipeline A: Legacy Architecture (\code{app.py} + \code{models/}):}
+    \begin{itemize}
+        \item Consumes static feature matrices extracted from the current ECG image.
+        \item Loads persisted artifacts: \code{trained_model.pkl}, \code{feature_scaler.pkl}, \code{feature_columns.json}, and \code{chosen_threshold.json}.
+        \item Applies an empirical classification threshold to decide between ``Normal'' and ``Pre-Arrest''.
+        \item Generates a beat-detection verification plot and serves a traditional HTML dashboard.
+    \end{itemize}
+    
+    \item \textbf{Pipeline B: Newer Longitudinal Architecture (\code{main.py} + \code{NewModel/}):}
+    \begin{itemize}
+        \item Employs \code{NewModel/pre_arrest_features.py} to construct patient-relative features.
+        \item Tracks an in-memory patient history buffer across consecutive recording intervals.
+        \item Normalizes raw HRV features into personalized z-scores relative to expanding individual baselines.
+        \item Evaluates the patient-specific predictor serialized in \code{NewModel/pre_arrest_predictor.joblib}.
+        \item Generates trajectory alerts and rolling risk-smoothed warning scores.
+    \end{itemize}
+\end{enumerate}
+
+Treating these dual pathways as competing prototypes is an essential software architecture insight. While Pipeline B is conceptually more advanced and clinically realistic (by acknowledging that personal physiological baselines differ), the coexistence of two independent entry points without canonical documentation introduces maintenance overhead, versioning ambiguity, and risk of divergent prediction outputs.
+
+\section{DFD}\label{sec:dfd}
+
+Data Flow Diagrams (DFD) model the systematic transformation and movement of data across the system at progressive levels of abstraction.
+
+\subsection{Level-0 Context Diagram}
+The Level-0 Context Diagram (Figure~\ref{fig:dfd_level0}) establishes the highest level of system abstraction, depicting the boundary between external actors (the User/Clinician) and the prediction system.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    actor/.style={rectangle, draw=black, fill=blue!10, text width=2.8cm, align=center, minimum height=1.2cm, font=\small\bfseries},
+    process/.style={circle, draw=black, fill=teal!10, text width=3.0cm, align=center, minimum size=3.0cm, font=\small\bfseries},
+    arrow/.style={thick, ->, >=stealth}
+]
+    \node (user) [actor] {Clinician / User};
+    \node (system) [process, right=3.5cm of user] {0.0\\ECG Pre-Arrest Risk Prediction System};
+
+    \draw [arrow] (user.north east) -- node[above, font=\footnotesize] {1. ECG Waveform Image} (system.north west);
+    \draw [arrow] (user.east) -- node[above, font=\footnotesize] {2. Duration $T$ (seconds)} (system.west);
+    \draw [arrow] (system.south west) -- node[below, font=\footnotesize] {3. Risk Classification + Beat Sanity Plot} (user.south east);
+\end{tikzpicture}
+\caption{Level-0 Context Data Flow Diagram}
+\label{fig:dfd_level0}
+\end{figure}
+
+\subsection{Level-1 Data Flow Diagram}
+The Level-1 DFD (Figure~\ref{fig:dfd_level1}) decomposes the system into its five principal functional transformations, illustrating data flow between image extraction, biosignal processing, feature engineering, model inference, and output synthesis.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    proc/.style={circle, draw=black, fill=blue!8, text width=2.0cm, align=center, minimum size=2.0cm, font=\footnotesize\bfseries},
+    store/.style={rectangle, draw=black, fill=yellow!15, minimum width=2.8cm, align=center, minimum height=0.7cm, font=\footnotesize\bfseries},
+    arrow/.style={thick, ->, >=stealth}
+]
+    \node (p1) [proc] {1.0\\Image\\Digitization};
+    \node (p2) [proc, right=1.6cm of p1] {2.0\\Signal Clean\\\& QRS Detect};
+    \node (p3) [proc, right=1.6cm of p2] {3.0\\HRV Feature\\Extraction};
+    \node (p4) [proc, below=1.8cm of p3] {4.0\\Feature Scaling\\\& Alignment};
+    \node (p5) [proc, left=1.6cm of p4] {5.0\\ML Model\\Inference};
+
+    % Data stores
+    \node (d_artifacts) [store, below=0.8cm of p5] {D1: Model Artifacts};
+    \node (d_history) [store, below=0.8cm of p4] {D2: Patient Baseline Buffer};
+
+    % Flows
+    \draw [arrow] (p1) -- node[above, font=\scriptsize] {1D Trace $s(x)$} (p2);
+    \draw [arrow] (p2) -- node[above, font=\scriptsize] {R-peaks $\mathcal{R}$ ($N \ge 150$)} (p3);
+    \draw [arrow] (p3) -- node[right, font=\scriptsize] {Raw HRV Features} (p4);
+    \draw [arrow] (p4) -- node[above, font=\scriptsize] {Scaled / Relative Vector} (p5);
+    \draw [arrow] (d_artifacts) -- (p5);
+    \draw [arrow] (d_history) -- (p4);
+\end{tikzpicture}
+\caption{Level-1 Data Flow Diagram of Processing Modules and Data Stores}
+\label{fig:dfd_level1}
+\end{figure}
+
+\subsection{Level-2 Detailed DFD: Signal and Feature Engineering}
+The Level-2 DFD focuses specifically on Process 2.0 and Process 3.0, detailing how RR interval extraction feeds into time-domain, frequency-domain, and Poincaré non-linear metrics while asserting the 150-beat threshold.
+
+\section{Use Case}\label{sec:use_case}
+
+The Use Case model defines the functional interactions between the system and its primary human and technical actors.
+
+\subsection{Actor Definitions}
+\begin{enumerate}
+    \item \textbf{Healthcare Practitioner / Clinical Researcher (Primary Actor):} Interacts with the web application by uploading ECG images, providing duration parameters, reviewing risk scores, and inspecting sanity plots.
+    \item \textbf{System Administrator / Model Evaluator (Secondary Actor):} Manages serialized model files, monitors execution logs, evaluates calibration thresholds, and maintains patient history state buffers.
+\end{enumerate}
+
+\subsection{Use Case Diagram}
+Figure~\ref{fig:use_case_diagram} depicts the system use cases and actor associations.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    actor/.style={rectangle, draw=black, fill=blue!10, rounded corners, minimum width=2.4cm, text width=2.4cm, align=center, minimum height=1.0cm, font=\small\bfseries},
+    uc/.style={ellipse, draw=black, fill=teal!8, minimum width=3.4cm, text width=3.2cm, align=center, minimum height=0.9cm, font=\footnotesize\bfseries},
+    rel/.style={thick, -}
+]
+    \node (user) [actor] {Clinician / User};
+    \node (admin) [actor, below=4.0cm of user] {System Evaluator};
+
+    \node (uc1) [uc, right=2.5cm of user, yshift=1.5cm] {Upload ECG Image};
+    \node (uc2) [uc, right=2.5cm of user, yshift=0.5cm] {Specify Strip Duration};
+    \node (uc3) [uc, right=2.5cm of user, yshift=-0.5cm] {Execute Risk Inference};
+    \node (uc4) [uc, right=2.5cm of user, yshift=-1.5cm] {Inspect Beat Sanity Plot};
+    \node (uc5) [uc, right=2.5cm of user, yshift=-2.5cm] {Track Patient History};
+    \node (uc6) [uc, right=2.5cm of user, yshift=-3.5cm] {Update Model Artifacts};
+
+    \draw [rel] (user) -- (uc1);
+    \draw [rel] (user) -- (uc2);
+    \draw [rel] (user) -- (uc3);
+    \draw [rel] (user) -- (uc4);
+    \draw [rel] (user) -- (uc5);
+    \draw [rel] (admin) -- (uc5);
+    \draw [rel] (admin) -- (uc6);
+\end{tikzpicture}
+\caption{System Use Case Diagram}
+\label{fig:use_case_diagram}
+\end{figure}
+
+\subsection{Tabular Use Case Specification}
+Table~\ref{tab:use_case_spec} outlines the core operational use case for executing inference.
+
+\begin{table}[htbp]
+\centering
+\caption{Use Case Specification: Execute Pre-Arrest Risk Inference}
+\label{tab:use_case_spec}
+\begin{tabularx}{\textwidth}{p{3.5cm} p{11.5cm}}
+\toprule
+\textbf{Attribute} & \textbf{Specification} \\
+\midrule
+\textbf{Use Case ID} & UC-01 \\
+\textbf{Use Case Name} & Execute Pre-Arrest Risk Inference \\
+\textbf{Primary Actor} & Healthcare Practitioner / Clinical Researcher \\
+\textbf{Pre-Conditions} & Flask server running; valid model artifacts persisted and loaded in memory. \\
+\textbf{Main Success Scenario} & 
+1. User navigates to web interface and uploads an ECG waveform plot image.\\
+& 2. User enters recording duration $T$ in seconds (e.g., $120\,\text{s}$).\\
+& 3. User submits the form.\\
+& 4. System extracts 1D trace and validates minimum beat count ($\ge 150$).\\
+& 5. System computes HRV feature vector and applies model pipeline.\\
+& 6. System displays classification result (Normal/Pre-Arrest) and sanity plot.\\
+\textbf{Alternative Flows} & 
+4a. Detected cardiac cycles $< 150$: System displays validation error message.\\
+4b. Invalid or unreadable image file: System prompts user to re-upload image.\\
+\textbf{Post-Conditions} & Inference results and sanity plot rendered on dashboard; request logged. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Module Design}\label{sec:module_design}
+
+The system is partitioned into four decoupled modules:
+
+\begin{enumerate}
+    \item \textbf{Module 1: ECG Image Digitizer (\code{src/image_to_signal.py}):} Encapsulates image loading, chromatic corner sampling, pixel thresholding, column centroid calculation, coordinate inversion, and zero-mean baseline centering.
+    
+    \item \textbf{Module 2: Biosignal Preprocessor and Feature Engine (\code{src/raw_to_hrv_features.py}):} Manages integration with NeuroKit2, bandpass filtering, Pan-Tompkins QRS peak identification, 150-beat threshold assertion, and computation of time-domain, frequency-domain, and Poincaré HRV parameters.
+    
+    \item \textbf{Module 3: Patient-Relative Features Engine (\code{NewModel/pre_arrest_features.py}):} Implements longitudinal state tracking, recursive expanding baseline statistics ($\mu_t, \sigma_t$), z-score deviation transformation, and rolling risk smoothing.
+    
+    \item \textbf{Module 4: Web Application and Serving Layer (\code{app.py}, \code{main.py}, \code{templates/index.html}):} Handles HTTP request routing, multipart file uploads, JSON API serialization, model artifact caching at startup, and Matplotlib sanity plot rendering.
+\end{enumerate}

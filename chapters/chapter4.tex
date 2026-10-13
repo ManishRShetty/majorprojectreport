@@ -1,21 +1,264 @@
-\chapter{METHODOLOGY}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 4
+% METHODOLOGY
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{METHODOLOGY}\label{chap:methodology}
 
 \onehalfspacing
 
-\section{How to use equations}
+This chapter presents the comprehensive scientific methodology and engineering pipeline implemented in the project. It describes the data provenance, the mathematical formulation of the heuristic image-digitization stage, biosignal filtering, R-peak localization, heart rate variability (HRV) feature derivation, feature vector alignment, and the dual machine-learning inference paradigms.
 
-Einstein discovered $E = mc^2$ and the world has been using it. 
+\section{End-to-End Methodological Framework}\label{sec:method_framework}
 
+The end-to-end processing pipeline operates through a sequence of decoupled, modular stages designed to transform an uncalibrated two-dimensional ECG plot image into an actionable risk classification. Figure~\ref{fig:methodology_pipeline} illustrates the conceptual dataflow across the six primary phases of the system.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=1.1cm and 0.8cm,
+    block/.style={rectangle, draw=black, fill=blue!8, text width=3.8cm, align=center, rounded corners, minimum height=1.1cm, font=\small\bfseries},
+    decision/.style={diamond, draw=black, fill=red!10, text width=2.5cm, align=center, aspect=1.8, font=\small\bfseries},
+    arrow/.style={thick, ->, >=stealth}
+]
+    \node (img) [block] {ECG Plot Image Ingestion\\(User Upload + Duration $T$)};
+    \node (digitize) [block, below of=img] {Heuristic Image Digitization\\(Corner Sampling \& Centroid)};
+    \node (filter) [block, below of=digitize] {Biosignal Preprocessing\\(NeuroKit2 Bandpass Filter)};
+    \node (peaks) [block, below of=filter] {R-Peak Localization\\(\& Cycle Duration Derivation)};
+    \node (gate) [decision, below of=peaks, node distance=1.6cm] {Beats $\ge 150$?};
+    \node (reject) [block, right of=gate, node distance=5.0cm, fill=red!10] {Reject Request\\(Insufficient Cycles)};
+    \node (hrv) [block, below of=gate, node distance=1.8cm] {HRV Feature Extraction\\(Time, Frequency, Nonlinear)};
+    \node (infer) [block, below of=hrv] {Inference Engine\\(Static Model or Patient-Relative)};
+    \node (output) [block, below of=infer] {Output Presentation\\(Risk Status + Sanity Plot)};
+
+    \draw [arrow] (img) -- (digitize);
+    \draw [arrow] (digitize) -- (filter);
+    \draw [arrow] (filter) -- (peaks);
+    \draw [arrow] (peaks) -- (gate);
+    \draw [arrow] (gate) -- node[above, font=\footnotesize] {No} (reject);
+    \draw [arrow] (gate) -- node[right, font=\footnotesize] {Yes} (hrv);
+    \draw [arrow] (hrv) -- (infer);
+    \draw [arrow] (infer) -- (output);
+\end{tikzpicture}
+\caption{End-to-End Methodological Architecture of the ECG Pre-Arrest Prediction Pipeline}
+\label{fig:methodology_pipeline}
+\end{figure}
+
+\section{Dataset Provenance and Characterization}\label{sec:dataset_provenance}
+
+The training and development foundations documented in the project review are rooted in publicly accessible physiological data archives provided by PhysioNet \cite{goldberger2000physiobank}. Specifically, the project references two principal cohorts:
+
+\begin{enumerate}
+    \item \textbf{MIT-BIH Normal Sinus Rhythm Database (NSRDB):} Contains 18 long-term Holter ECG recordings of subjects with no known cardiac abnormalities (5 men, aged 26--45, and 13 women, aged 20--50). The recordings are digitized at 128 samples per second ($f_s = 128\,\text{Hz}$) and serve as baseline representations of healthy autonomic cardiac regulation.
+    
+    \item \textbf{Sudden Cardiac Death Holter Database (SDDB):} Consists of 23 long-term Holter ECG recordings from patients who experienced sudden cardiac arrest associated with ventricular fibrillation or sustained ventricular tachycardia during ambulatory monitoring \cite{greenwald1990mitbih}. The signals are sampled at $250\,\text{Hz}$ and contain both baseline rhythms and the terminal pre-arrest episodes.
+\end{enumerate}
+
+\subsection{Reproducibility and Dataset Caching Boundaries}
+An important academic finding regarding the repository snapshot is that while training notebooks and evaluation CSV outputs reference NSRDB and SDDB data, the full raw biosignal records and intermediate feature caches are not fully hosted in the active application tree. This represents standard software engineering practice for code repositories (to avoid excessive binary storage), but it signifies that independent reproduction of the training pipeline relies on external retrieval and execution of the data-preparation notebooks.
+
+\section{Target Label Definition and Classification Formulation}\label{sec:target_label}
+
+The target prediction task is formulated as a binary classification problem:
 \begin{equation}
-E = mc^2
+    y \in \{0, 1\} = \{\text{Normal}, \text{Pre-Arrest}\}
+\end{equation}
+\begin{itemize}
+    \item \textbf{Class 0 (Normal):} Corresponds to ECG segments exhibiting stable sinus rhythm derived from healthy subjects without impending cardiovascular instability.
+    \item \textbf{Class 1 (Pre-Arrest):} Corresponds to ECG segments extracted from the observation window preceding sustained ventricular tachyarrhythmias or sudden cardiac collapse in high-risk patients.
+\end{itemize}
+
+The prediction target is designed to identify physiological autonomic decompensation \textit{before} the emergence of catastrophic ventricular fibrillation. It must be reiterated that this label denotes pre-arrest autonomic instability, not a localized morphological diagnosis of acute myocardial infarction.
+
+\section{Heuristic ECG Image-to-Signal Digitization Pipeline}\label{sec:digitization_heuristic}
+
+The image-to-signal module (\code{src/image_to_signal.py}) implements a practical computer-vision heuristic to recover a discrete one-dimensional trace from an uploaded two-dimensional image matrix $\mathbf{I} \in \mathbb{R}^{H \times W \times 3}$.
+
+\subsection{Step 1: Background Chromaticity Estimation}
+Because arbitrary uploaded images may exhibit light, dark, or tinted backgrounds, the algorithm samples four small square patches of size $k \times k$ (where $k=10$ pixels) situated at the four corners of the image:
+\begin{equation}
+    \mathcal{C}_{\text{corners}} = \{\mathbf{I}[0:k, 0:k],\, \mathbf{I}[0:k, W-k:W],\, \mathbf{I}[H-k:H, 0:k],\, \mathbf{I}[H-k:H, W-k:W]\}
+\end{equation}
+The reference background chromaticity vector $\mathbf{c}_{\text{bg}} = [R_{\text{bg}}, G_{\text{bg}}, B_{\text{bg}}]^T$ is estimated as the median RGB value across all pixels in $\mathcal{C}_{\text{corners}}$.
+
+\subsection{Step 2: Foreground Trace Pixel Segmentation}
+For every pixel $(x, y)$ in the image, the Euclidean distance in RGB color space relative to the estimated background is evaluated:
+\begin{equation}
+    d(x, y) = \|\mathbf{I}(x, y) - \mathbf{c}_{\text{bg}}\|_2
+\end{equation}
+Pixels satisfying $d(x, y) > \theta_{\text{color}}$ (where $\theta_{\text{color}}$ is an empirical distance threshold) are designated as foreground waveform pixels belonging to the candidate set $\mathcal{P}$:
+\begin{equation}
+    \mathcal{P} = \{(x, y) \mid d(x, y) > \theta_{\text{color}}\}
 \end{equation}
 
+\subsection{Step 3: Column-Wise Trace Centroid Aggregation}
+For each discrete horizontal column index $x \in \{0, 1, \dots, W-1\}$, the subset of foreground vertical pixel coordinates is defined as $\mathcal{Y}_x = \{y \mid (x, y) \in \mathcal{P}\}$. If $\mathcal{Y}_x \neq \emptyset$, the vertical trace position $y(x)$ is computed as the arithmetic mean of the column pixels:
+\begin{equation}\label{eq:column_centroid}
+    y(x) = \frac{1}{|\mathcal{Y}_x|} \sum_{y \in \mathcal{Y}_x} y
+\end{equation}
+Columns lacking foreground pixels ($\mathcal{Y}_x = \emptyset$) are linearly interpolated from adjacent populated columns.
+
+\subsection{Step 4: Vertical Coordinate Inversion and Baseline Centering}
+In standard computer vision image representations, the vertical origin ($y=0$) resides at the top of the canvas, whereas in physiological waveforms, positive electrical potentials project upward. The raw vertical coordinates are therefore vertically inverted:
 \begin{equation}
-    F=\frac{a}{b}
+    s_{\text{raw}}(x) = H - y(x)
+\end{equation}
+The extracted signal is subsequently zero-centered by subtracting its global temporal mean:
+\begin{equation}
+    s(x) = s_{\text{raw}}(x) - \frac{1}{W}\sum_{x=0}^{W-1} s_{\text{raw}}(x)
+\end{equation}
+Given the user-specified recording duration $T$ (in seconds), the effective temporal sampling frequency of the synthesized discrete signal is established as:
+\begin{equation}
+    f_s = \frac{W}{T}
 \end{equation}
 
-\begin{align*}
-f(x) &= x^2 \\
-g(x) &= \frac{1}{x} \\
-F(x) &= \int_a^b \frac{1}{3}x^3 \, dx
-\end{align*}
+\section{ECG Signal Preprocessing and R-Peak Detection}\label{sec:signal_preprocessing}
+
+Once the 1D signal $s(x)$ is synthesized, it is passed to the biosignal processing engine (\code{src/raw_to_hrv_features.py}), which delegates filtering and fiducial detection to NeuroKit2 \cite{makowski2021neurokit2}.
+
+\subsection{Digital Bandpass Filtering}
+The raw digitized signal is subjected to a zero-phase 4th-order Butterworth bandpass filter configured with cutoff frequencies:
+\begin{equation}
+    f_{\text{low}} = 0.5\,\text{Hz}, \quad f_{\text{high}} = 40.0\,\text{Hz}
+\end{equation}
+This operation suppresses low-frequency baseline wander induced by breathing or image skew while eliminating high-frequency digitization jitter and pixel quantization artifacts.
+
+\subsection{Fiducial R-Peak Localization}
+Ventricular depolarization complexes (QRS waves) produce prominent sharp deflections in the filtered signal $s_{\text{clean}}(t)$. The modified Pan-Tompkins algorithm localized within NeuroKit2 computes the instantaneous derivative and squaring transformation:
+\begin{equation}
+    \delta(t) = \left(\frac{d s_{\text{clean}}(t)}{dt}\right)^2
+\end{equation}
+Adaptive dual-threshold peak-picking detects local maxima corresponding to the precise timestamps of ventricular R-peaks:
+\begin{equation}
+    \mathcal{R} = \{t_1, t_2, \dots, t_N\}
+\end{equation}
+The consecutive normal-to-normal (NN) or R-to-R peak intervals are computed as:
+\begin{equation}\label{eq:rr_intervals}
+    RR_i = t_{i+1} - t_i, \quad \forall i \in \{1, 2, \dots, N-1\}
+\end{equation}
+
+\subsection{Enforcement of the 150-Beat Physiological Gate}
+A foundational architectural design rule implemented in \code{src/raw_to_hrv_features.py} is the strict enforcement of a minimum beat count:
+\begin{equation}
+    N \ge 150
+\end{equation}
+If $N < 150$, the system immediately halts processing and raises a validation error. From a physiological and statistical standpoint, calculating spectral power distributions (such as the LF band, which requires frequencies down to $0.04\,\text{Hz}$, corresponding to a 25-second cycle period) and robust standard deviations (SDNN) over fewer than 150 cycles introduces high estimation variance. This validation gate guarantees that inference is never attempted on short, noisy, or inadequate recordings.
+
+\section{Heart Rate Variability (HRV) Feature Extraction}\label{sec:hrv_feature_extraction}
+
+From the sequence of validated RR intervals $\{RR_1, RR_2, \dots, RR_{N-1}\}$ and detected peak timings, a comprehensive feature vector $\mathbf{x}_{\text{hrv}}$ is constructed, spanning three mathematical domains \cite{camm1996heart, shaffer2017overview}.
+
+\subsection{Time-Domain Descriptors}
+Time-domain features capture statistical properties of the RR interval series:
+\begin{enumerate}
+    \item \textbf{Mean RR Interval ($\overline{RR}$):}
+    \begin{equation}
+        \overline{RR} = \frac{1}{M} \sum_{i=1}^M RR_i \quad (\text{where } M = N-1)
+    \end{equation}
+    
+    \item \textbf{Mean Heart Rate ($\overline{HR}$):}
+    \begin{equation}
+        \overline{HR} = \frac{60}{\overline{RR}} \quad (\text{beats per minute, bpm})
+    \end{equation}
+    
+    \item \textbf{Standard Deviation of NN Intervals (SDNN):}
+    \begin{equation}
+        \text{SDNN} = \sqrt{\frac{1}{M-1} \sum_{i=1}^M \left(RR_i - \overline{RR}\right)^2}
+    \end{equation}
+    
+    \item \textbf{Root Mean Square of Successive Differences (RMSSD):}
+    \begin{equation}
+        \text{RMSSD} = \sqrt{\frac{1}{M-1} \sum_{i=1}^{M-1} \left(RR_{i+1} - RR_i\right)^2}
+    \end{equation}
+    
+    \item \textbf{Percentage of Consecutive Intervals Differing by $>50\,\text{ms}$ (pNN50):}
+    \begin{equation}
+        \text{pNN50} = \frac{1}{M-1} \sum_{i=1}^{M-1} \mathbb{I}\left(|RR_{i+1} - RR_i| > 0.05\,\text{s}\right) \times 100\%
+    \end{equation}
+    where $\mathbb{I}(\cdot)$ is the binary indicator function.
+\end{enumerate}
+
+\subsection{Frequency-Domain Spectral Descriptors}
+To evaluate autonomic spectral power distribution, the irregularly sampled discrete RR interval series is interpolated to a uniform grid (typically $4\,\text{Hz}$) and decomposed via Welch's periodogram to compute the Power Spectral Density $S(f)$. Total energy within standardized clinical frequency bands is integrated:
+\begin{enumerate}
+    \item \textbf{Very Low Frequency Power (VLF):}
+    \begin{equation}
+        \text{VLF} = \int_{0.0033}^{0.04} S(f)\,df
+    \end{equation}
+    
+    \item \textbf{Low Frequency Power (LF):}
+    \begin{equation}
+        \text{LF} = \int_{0.04}^{0.15} S(f)\,df
+    \end{equation}
+    
+    \item \textbf{High Frequency Power (HF):}
+    \begin{equation}
+        \text{HF} = \int_{0.15}^{0.40} S(f)\,df
+    \end{equation}
+    
+    \item \textbf{Sympatho-Vagal Balance Ratio (LF/HF):}
+    \begin{equation}
+        \text{Ratio}_{\text{LF/HF}} = \frac{\text{LF}}{\text{HF}}
+    \end{equation}
+\end{enumerate}
+
+\subsection{Nonlinear Geometric Descriptors}
+Nonlinear dynamics are evaluated through Poincaré plot analysis, where each interval $RR_i$ is plotted against its successor $RR_{i+1}$. An ellipse is fitted to the scatter plot:
+\begin{enumerate}
+    \item \textbf{Minor Axis Dispersion ($SD_1$):} Captures short-term interval variability (parasympathetic):
+    \begin{equation}
+        SD_1 = \sqrt{\frac{1}{2}\text{RMSSD}^2}
+    \end{equation}
+    
+    \item \textbf{Major Axis Dispersion ($SD_2$):} Captures long-term global interval variability:
+    \begin{equation}
+        SD_2 = \sqrt{2\cdot\text{SDNN}^2 - \frac{1}{2}\text{RMSSD}^2}
+    \end{equation}
+    
+    \item \textbf{Poincaré Axis Ratio ($SD_1/SD_2$):}
+    \begin{equation}
+        \text{Ratio}_{1/2} = \frac{SD_1}{SD_2}
+    \end{equation}
+\end{enumerate}
+
+\section{Feature Alignment and Persisted Scaling}\label{sec:feature_alignment}
+
+To guarantee mathematical compatibility between runtime extraction and the pre-trained model artifacts, strict feature schema validation is executed:
+\begin{enumerate}
+    \item The computed features are assembled into a single-row Pandas DataFrame $\mathbf{X}_{\text{raw}}$.
+    \item The columns of $\mathbf{X}_{\text{raw}}$ are validated against the persisted schema file \code{models/feature_columns.json}. Any missing expected columns are initialized to safe defaults, and extraneous features are pruned to ensure identical dimensional ordering.
+    \item The aligned feature vector is transformed using the persisted scikit-learn standardizer (\code{models/feature_scaler.pkl}):
+    \begin{equation}
+        \mathbf{z} = \frac{\mathbf{x} - \boldsymbol{\mu}_{\text{scaler}}}{\boldsymbol{\sigma}_{\text{scaler}}}
+    \end{equation}
+    where $\boldsymbol{\mu}_{\text{scaler}}$ and $\boldsymbol{\sigma}_{\text{scaler}}$ represent the training cohort mean and standard deviation vectors.
+\end{enumerate}
+
+\section{Patient-Relative Baseline Formulation (NewModel)}\label{sec:patient_relative_method}
+
+The newer model pipeline (\code{NewModel/pre_arrest_features.py} and \code{main.py}) addresses the clinical challenge of inter-subject variability by computing personalized z-score transformations against a historical buffer representing the patient's individual resting state.
+
+Let $\mathbf{x}_t \in \mathbb{R}^D$ denote the $D$-dimensional HRV feature vector extracted at observation session $t$. The system maintains an expanding historical trajectory buffer $\mathcal{H}_t = \{\mathbf{x}_1, \mathbf{x}_2, \dots, \mathbf{x}_t\}$.
+
+\subsection{Expanding Baseline Calculation}
+The historical baseline mean vector $\overline{\boldsymbol{\mu}}_t$ and sample standard deviation vector $\mathbf{s}_t$ are updated recursively:
+\begin{equation}
+    \overline{\boldsymbol{\mu}}_t = \frac{1}{t}\sum_{k=1}^t \mathbf{x}_k
+\end{equation}
+\begin{equation}
+    \mathbf{s}_t = \sqrt{\frac{1}{t-1}\sum_{k=1}^t (\mathbf{x}_k - \overline{\boldsymbol{\mu}}_t)^2 + \epsilon}
+\end{equation}
+where $\epsilon = 10^{-6}$ is a regularization constant preventing division by zero during periods of stationary heart rates.
+
+\subsection{Personalized Z-Score Deviation Vector}
+The instantaneous feature vector is normalized relative to the patient's own history:
+\begin{equation}
+    \mathbf{z}_{\text{rel}, t} = \frac{\mathbf{x}_t - \overline{\boldsymbol{\mu}}_t}{\mathbf{s}_t}
+\end{equation}
+
+\subsection{Rolling Risk Smoothing}
+To prevent spurious single-window spikes from generating false alarm warnings, a rolling window filter of length $W_{\text{roll}}$ (e.g., $W_{\text{roll}} = 5$ observations) is applied across the historical z-score series:
+\begin{equation}
+    \mathbf{z}_{\text{smooth}, t} = \frac{1}{W_{\text{roll}}} \sum_{j=0}^{W_{\text{roll}}-1} \mathbf{z}_{\text{rel}, t-j}
+\end{equation}
+The patient-relative classifier (\code{NewModel/pre_arrest_predictor.joblib}) ingests the smoothed trajectory features to estimate whether the patient is undergoing acute deviation from their personalized homeostatic baseline.

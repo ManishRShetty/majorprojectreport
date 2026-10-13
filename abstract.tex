@@ -12,41 +12,18 @@
 
 \setlength{\parindent}{0pt}
 
-The rapid advancement of information and communication technologies has
-created opportunities for developing intelligent software systems that
-address real-world problems efficiently. This project, entitled
-\textbf{\ProjectTitle}, has been undertaken to provide an effective,
-reliable, and user-friendly solution to the identified problem domain.
+Sudden cardiac arrest represents one of the primary causes of emergency cardiovascular mortality globally. Early detection of pre-arrest deterioration provides a crucial clinical window for life-saving prophylactic intervention. Conventional continuous telemetry monitoring requires specialised bedside equipment and physical lead connectivity. However, rapid diagnostic triage often relies on visual electrocardiogram (ECG) strips and digital waveform plot captures. This project, entitled \textbf{\ProjectTitle}, develops and evaluates an end-to-end prototype machine-learning pipeline for automated ECG waveform recovery, autonomic feature engineering, and pre-arrest risk estimation.
 
-The proposed system has been designed by analyzing the existing methods,
-identifying their limitations, and incorporating modern technologies to
-improve performance, usability, and scalability. The system follows a
-structured software development methodology involving requirement
-analysis, system design, implementation, testing, and deployment.
+The pipeline accepts an image of a single-lead ECG waveform plot and applies an automated heuristic image-digitization technique. The digitization algorithm inspects boundary corners to infer background chromaticity, segments foreground trace pixels, computes column-wise centroid approximations, and reconstructs a discrete one-dimensional time-series signal centered at zero baseline. The reconstructed signal is subsequently processed using the NeuroKit2 biosignal library, which performs digital bandpass filtering, baseline wander removal, and robust R-peak detection. To ensure physiological and statistical validity, the pipeline enforces a minimum threshold of 150 valid cardiac cycles prior to computing heart rate variability (HRV) metrics across time, frequency, and nonlinear domains.
 
-The implementation utilizes appropriate programming languages,
-frameworks, databases, and software engineering principles to ensure
-maintainability and reliability. Various functional modules have been
-developed and integrated to satisfy the project objectives while
-maintaining data integrity, security, and ease of use.
+Two architectural paradigms are investigated and implemented. The legacy deployment framework utilizes a serialized supervised classification model paired with a feature scaler and an empirical decision threshold, returning a binary classification (Normal versus Pre-Arrest) alongside a visual beat-detection verification plot via a responsive Flask web interface. The newer architecture introduces a longitudinal patient-relative feature pipeline that computes z-score deviations against an expanding historical patient baseline, incorporating rolling statistics and exponential risk smoothing to capture personalized trajectory shifts. 
 
-Extensive testing has been carried out to verify the correctness,
-efficiency, and robustness of the developed system. Experimental results
-demonstrate that the proposed solution satisfies the specified
-requirements and performs effectively under different operating
-conditions.
+While the system demonstrates feasibility as an educational and exploratory engineering prototype, rigorous academic evaluation highlights key limitations: the image-to-signal extraction remains uncalibrated in physical voltage and duration units, sensitivity to graphical grid artifacts and non-uniform backgrounds persists, and the absence of prospective multi-center clinical validation precludes its interpretation as a certified medical diagnostic device. The report provides a comprehensive architectural exposition, algorithmic pseudo-code, requirements analysis, verification testing, and future directions for clinical translation.
 
-The developed project provides a practical solution that can be further
-extended with advanced technologies and additional functionalities to
-meet future requirements. The work presented in this report
-demonstrates the successful application of engineering principles in
-developing a reliable software solution.
-
-\vspace{1cm}
+\vspace{0.8cm}
 
 \noindent
 \textbf{Keywords:}
-Software Engineering, Computer Science, Automation, Information System,
-Database, Web Application.
+Electrocardiogram (ECG), Heart Rate Variability (HRV), Pre-Cardiac Arrest, Machine Learning, Biosignal Processing, Image Digitization, Patient-Relative Modeling, NeuroKit2, Flask Deployment.
 
 \clearpage

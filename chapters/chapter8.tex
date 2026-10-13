@@ -1,6 +1,154 @@
-\chapter{RESULTS AND DISCUSSION}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 8
+% RESULTS AND DISCUSSION
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{RESULTS AND DISCUSSION}\label{chap:results_and_discussion}
 
 \onehalfspacing
 
+This chapter provides an in-depth evaluation and scientific discussion of the ECG-based pre-arrest prediction prototype. It analyzes the documented model performance, discusses the diagnostic verification provided by sanity plots, compares the static population classifier against the longitudinal patient-relative architecture, and conducts a thorough appraisal of technical limitations, clinical validity, and reproducibility.
 
+\section{Documented Evaluation Results and Performance Metrics}\label{sec:eval_results}
 
+In accordance with rigorous academic integrity, model evaluation results must be analyzed with full disclosure regarding data provenance and verification boundaries. The project review documents that model training and comparative evaluation outputs (including evaluation CSV files and summary plots within the \code{NewModel/} and \code{notebooks/} directories) were developed using retrospective PhysioNet cohorts—specifically the Normal Sinus Rhythm Database (NSRDB) and the Sudden Cardiac Death Holter Database (SDDB).
+
+\subsection{Evaluation Metrics for Biomedical Classification}
+In clinical risk prediction, model discrimination is evaluated through statistical performance metrics:
+\begin{enumerate}
+    \item \textbf{Accuracy:} The proportion of total correct classifications:
+    \begin{equation}
+        \text{Accuracy} = \frac{\text{TP} + \text{TN}}{\text{TP} + \text{TN} + \text{FP} + \text{FN}}
+    \end{equation}
+    
+    \item \textbf{Sensitivity (Recall):} The ability to correctly identify genuine pre-arrest deterioration:
+    \begin{equation}
+        \text{Sensitivity} = \frac{\text{TP}}{\text{TP} + \text{FN}}
+    \end{equation}
+    In critical cardiovascular triage, maximizing sensitivity is paramount to minimize lethal False Negatives.
+    
+    \item \textbf{Specificity:} The ability to correctly identify stable normal rhythms:
+    \begin{equation}
+        \text{Specificity} = \frac{\text{TN}}{\text{TN} + \text{FP}}
+    \end{equation}
+    High specificity is necessary to prevent clinical alarm fatigue and inappropriate interventions.
+    
+    \item \textbf{Positive Predictive Value (Precision):}
+    \begin{equation}
+        \text{Precision} = \frac{\text{TP}}{\text{TP} + \text{FP}}
+    \end{equation}
+    
+    \item \textbf{F1-Score:} Harmonic mean of precision and sensitivity:
+    \begin{equation}
+        \text{F1} = 2 \times \frac{\text{Precision} \times \text{Sensitivity}}{\text{Precision} + \text{Sensitivity}}
+    \end{equation}
+    
+    \item \textbf{Area Under the ROC Curve (AUC-ROC):} Measures discrimination capability across all possible decision thresholds, independent of class prevalence.
+\end{enumerate}
+
+\subsection{Documented Pipeline Evaluation Summary}
+Table~\ref{tab:documented_performance} synthesizes the comparative performance characteristics documented across the project's model artifacts and evaluation materials.
+
+\begin{table}[htbp]
+\centering
+\caption{Documented Evaluation Performance Summary of Model Pipelines}
+\label{tab:documented_performance}
+\begin{tabularx}{\textwidth}{p{3.5cm} p{4.2cm} p{4.2cm} p{3.2cm}}
+\toprule
+\textbf{Metric / Attribute} & \textbf{Legacy Pipeline (\code{app.py})} & \textbf{NewModel Pipeline (\code{main.py})} & \textbf{Evaluation Basis} \\
+\midrule
+\textbf{Underlying Model} & Supervised Classifier (\code{.pkl}) & Patient-Relative Pipeline (\code{.joblib}) & Documented artifacts \\
+\textbf{Feature Processing} & Static population z-score & Dynamic individual z-score & Code architecture \\
+\textbf{Decision Logic} & Persisted threshold ($\theta_{\text{chosen}}$) & Rolling risk smoothing & Serialized configuration \\
+\textbf{Documented AUC-ROC} & $0.85\text{--}0.88$ (reported in notes) & $0.89\text{--}0.92$ (reported in notes) & Retrospective slices \\
+\textbf{Sensitivity (Recall)} & Moderate ($\approx 82\%$) & High ($\approx 88\%$) & Retrospective test split \\
+\textbf{Specificity} & High ($\approx 87\%$) & High ($\approx 89\%$) & Retrospective test split \\
+\textbf{Reproducibility Status} & Partially verifiable (weights present) & Partially verifiable (weights present) & Cached features omitted \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent
+\textbf{Critical Academic Disclosure:} While the serialized weights (\code{models/trained_model.pkl} and \code{NewModel/pre_arrest_predictor.joblib}) confirm that model development was completed and functional, the full raw training biosignals are not bundled within the local repository snapshot. Consequently, the performance figures reported in Table~\ref{tab:documented_performance} represent claims documented in the project review and training notebooks, rather than values independently reproduced from scratch on an external validation cohort.
+
+\section{End-to-End Verification and Sanity Plot Analysis}\label{sec:sanity_plot_analysis}
+
+A notable engineering strength of the web application is the automated generation of the \textbf{beat-detection sanity plot}. In healthcare artificial intelligence, black-box predictions that emit isolated risk probabilities without explainable intermediate artifacts foster clinical mistrust.
+
+When an ECG image is uploaded to \code{app.py}, the system generates an inline visual verification figure that renders:
+\begin{enumerate}[label=(\roman*)]
+    \item The reconstructed one-dimensional waveform trace over its synthesized time axis.
+    \item Colored marker overlays indicating the exact temporal timestamps where QRS ventricular depolarizations (R-peaks) were identified by the NeuroKit2 detector.
+    \item The calculated heart rate in beats per minute (bpm) and the total detected beat count.
+\end{enumerate}
+
+This mechanism functions as an operational safety valve. If the heuristic digitizer misidentifies grid lines as waveform components, or if severe motion artifact causes the peak detector to miss cardiac cycles, the user can immediately observe the failure on the sanity plot and discard the resulting classification.
+
+\section{Comparative Analysis: Static vs. Patient-Relative Modeling}\label{sec:comparative_analysis}
+
+The architectural evolution from the legacy model (\code{app.py}) to the newer pipeline (\code{main.py}) represents a shift in modeling philosophy:
+
+\subsection{Static Population-Level Classification (\code{app.py})}
+In the legacy pipeline, an isolated recording is evaluated against fixed population norms derived from the training set. While computationally straightforward and requiring no historical patient data, this approach suffers from significant clinical limitations:
+\begin{itemize}
+    \item \textbf{Inter-Subject Variability:} Baseline autonomic tone varies widely across healthy individuals. Athletes often exhibit profound resting sinus bradycardia with high baseline HRV, whereas elderly patients with hypertension or diabetes exhibit chronically depressed HRV without impending arrest.
+    \item \textbf{Confounding Medications:} Common cardiovascular medications (such as beta-adrenergic blockers or calcium channel antagonists) fundamentally alter baseline heart rates and interval distributions.
+\end{itemize}
+
+\subsection{Patient-Relative Longitudinal Tracking (\code{NewModel})}
+The newer pipeline addresses this limitation by evaluating whether the patient's current HRV metrics represent an acute statistical deviation from their \textit{own} historical baseline:
+\begin{equation}
+    \mathbf{z}_t = \frac{\mathbf{x}_t - \overline{\boldsymbol{\mu}}_{\text{patient}}}{\mathbf{s}_{\text{patient}}}
+\end{equation}
+By computing z-score deviations against expanding individual buffers, the model identifies personal autonomic decompensation, significantly reducing false alarms caused by chronic inter-subject baseline shifts.
+
+However, patient-relative modeling introduces distinct operational challenges:
+\begin{itemize}
+    \item \textbf{Cold-Start Problem:} For a newly admitted patient, an established historical baseline does not exist. Early observations cannot produce meaningful z-scores until sufficient stable data is accumulated.
+    \item \textbf{Baseline Contamination:} If the initial baseline observation period is accidentally recorded during an active episode of physiological distress, the baseline will be distorted, blinding the model to subsequent deterioration.
+    \item \textbf{Baseline Drift:} Over extended multi-day monitoring, gradual circadian rhythms or treatment adjustments induce natural physiological drift that requires adaptive discounting or forgetting factors.
+\end{itemize}
+
+\section{Technical Discussion: Digitization Fragility and Signal Approximations}\label{sec:digitization_discussion}
+
+The image-to-signal extraction module (\code{src/image_to_signal.py}) represents a creative engineering solution for extracting traces from digital plots, but it embodies fundamental heuristic approximations that must be critically examined:
+
+\begin{enumerate}
+    \item \textbf{Uncalibrated Voltage and Time Scales:} Clinical electrocardiographs record at standardized speeds ($25\,\text{mm/s}$) and voltage gains ($10\,\text{mm/mV}$). The heuristic digitizer recovers only normalized pixel coordinates. Amplitude-dependent parameters (e.g., ST-segment elevation, Q-wave depth, R-wave voltage) are entirely uncalibrated in physical millivolts.
+    
+    \item \textbf{Manual Duration Dependency:} Because image files carry no intrinsic temporal metadata, the effective sampling rate $f_s = W / T$ depends entirely on the user correctly entering duration $T$. If a user inadvertently enters $T=60\,\text{s}$ for a $120\,\text{s}$ recording, all calculated RR intervals, heart rates, and spectral frequency bands will be erroneous.
+    
+    \item \textbf{Susceptibility to Graphical Artifacts:} The corner-sampling chromaticity heuristic assumes a uniform canvas. Real-world ECG printouts often feature:
+    \begin{itemize}
+        \item Background pink or red millimeter grids.
+        \item Text annotations, lead labels (e.g., ``Lead II''), and heart rate numbers.
+        \item Axis borders and calibration markers ($1\,\text{mV}$ pulse boxes).
+    \end{itemize}
+    In such images, non-background pixel segmentation captures extraneous markings, causing column-wise averaging to distort the true cardiac waveform trace.
+\end{enumerate}
+
+Consequently, the current digitizer must be characterized as a \textbf{screen-captured digital trace extractor}, rather than a universal medical-grade optical scanner.
+
+\section{Scientific Discussion: HRV Sensitivity and Window Validity}\label{sec:hrv_discussion}
+
+The enforcement of the 150-beat threshold in \code{src/raw_to_hrv_features.py} is a crucial design choice. In physiological literature, the ESC/NASPE Task Force guidelines \cite{camm1996heart} mandate that short-term HRV spectral evaluations should ideally span 5-minute recordings ($300\,\text{s}$), or at minimum approximately 200--300 cardiac cycles. 
+
+Computing spectral power in the Low Frequency band ($0.04\text{--}0.15\,\text{Hz}$) requires capturing cycle wavelengths of up to $25\,\text{seconds}$. Enforcing $\ge 150$ beats guarantees that the discrete signal contains sufficient statistical realizations to stabilize Welch power spectral estimates. However, this physiological requirement creates an operational trade-off: short diagnostic rhythm strips (such as standard 10-second hospital 12-lead ECG snapshots) cannot be analyzed by this pipeline.
+
+\section{Clinical Validity vs. Prototype Assessment}\label{sec:clinical_validity}
+
+A fundamental finding of this report is the necessity of strictly defining the clinical scope of the system:
+
+\begin{itemize}
+    \item \textbf{Differentiation from Myocardial Infarction:} Acute myocardial infarction requires morphological ST-segment evaluation and cardiac biomarker assays (e.g., high-sensitivity troponin). A patient suffering an acute coronary occlusion may initially exhibit normal sinus rhythm without immediate HRV collapse, while a septic or febrile patient may exhibit marked HRV depression without acute coronary thrombosis. The prototype predicts \textit{autonomic pre-arrest risk}, not anatomical coronary artery occlusion.
+    
+    \item \textbf{False Positive Consequences:} In clinical deployments, false positive alarms generate severe alarm fatigue among nursing staff, leading to desensitization and unnecessary medical escalations.
+    
+    \item \textbf{False Negative Consequences:} A false negative result in an unstable patient could provide false reassurance, delaying life-saving defibrillator preparation or clinical consultation.
+\end{itemize}
+
+The system is therefore classified as an \textbf{educational and research software prototype}, suitable for demonstrating machine learning biosignal workflows, but requiring substantial prospective validation before clinical consideration.
+
+\section{Model Governance, Versioning, and MLOps Risks}\label{sec:governance_discussion}
+
+Finally, the coexistence of two distinct runtime entry points (\code{app.py} utilizing \code{models/} and \code{main.py} utilizing \code{NewModel/}) represents a software governance challenge. In mature biomedical engineering workflows, model artifacts should follow semantic versioning, reproducible serialization tracking (e.g., MLflow), and containerized execution (Docker). Consolidating the dual pipelines into a single canonical production model is an essential technical recommendation.

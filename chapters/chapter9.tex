@@ -1,3 +1,69 @@
-\chapter{CONCLUSIONS AND FUTURE SCOPE}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 9
+% CONCLUSIONS AND FUTURE SCOPE
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{CONCLUSIONS AND FUTURE SCOPE}\label{chap:conclusions_and_future_scope}
 
 \onehalfspacing
+
+This final chapter synthesizes the primary conclusions derived from the development and evaluation of the ECG pre-arrest prediction prototype, summarizes its engineering limitations, and outlines recommendations for future research and technical enhancement.
+
+\section{Conclusions}\label{sec:conclusions}
+
+This undergraduate major project undertook the design, implementation, and academic evaluation of an end-to-end software system for ECG-based pre-cardiac arrest risk estimation, entitled \textbf{\ProjectTitle}. The project developed a practical, multi-stage biomedical engineering prototype that bridges the gap between uncalibrated graphical ECG waveform captures and intelligent predictive analytics.
+
+The key technical and scientific achievements of the project include:
+\begin{enumerate}
+    \item \textbf{Heuristic Optical Trace Digitization:} Implemented a computer-vision heuristic within \code{src/image_to_signal.py} that successfully extracts a discrete one-dimensional time-series signal from two-dimensional digital plot images by estimating background chromaticity, isolating waveform pixels, computing column-wise centroids, and centering the waveform at zero baseline.
+    
+    \item \textbf{Validated Biosignal Processing and Peak Detection:} Integrated the peer-reviewed NeuroKit2 biosignal library (\code{src/raw_to_hrv_features.py}) to execute zero-phase bandpass filtering, eliminate baseline wander, and accurately detect ventricular depolarization R-peaks.
+    
+    \item \textbf{Physiological Beat Threshold Enforcement:} Enforced a mandatory minimum constraint of 150 valid cardiac cycles before deriving heart rate variability (HRV) metrics, preventing the model from generating erratic predictions on undersampled recording windows.
+    
+    \item \textbf{Comprehensive HRV Feature Engineering:} Formulated a standardized feature extraction pipeline spanning time-domain indices ($\overline{RR}$, SDNN, RMSSD, pNN50), frequency-domain spectral powers (VLF, LF, HF, LF/HF ratio), and Poincaré nonlinear ellipse geometry ($SD_1, SD_2$).
+    
+    \item \textbf{Dual Machine Learning Architectures:}
+    \begin{itemize}
+        \item Maintained a \textit{Legacy Deployment Pipeline} (\code{app.py}) utilizing persisted classifiers, feature standardizers, and empirical decision thresholds to perform binary classification (Normal vs. Pre-Arrest) and render operational beat-detection sanity plots via a responsive Flask web interface.
+        \item Advanced an innovative \textit{Patient-Relative Pipeline} (\code{main.py} and \code{NewModel/}) that addresses inter-subject physiological variability by computing personalized z-score transformations against expanding individual resting baselines, smoothed via rolling window statistics.
+    \end{itemize}
+    
+    \item \textbf{Operational Transparency and Sanity Verification:} Developed an inline visualization tool that renders detected beat markers over the reconstructed waveform, empowering users to immediately verify biosignal extraction integrity before interpreting predictive outputs.
+\end{enumerate}
+
+The project demonstrates meaningful engineering depth, combining computer vision, digital signal processing, feature engineering, machine learning, and web deployment into a cohesive, functional prototype.
+
+\section{Summary of Critical Limitations}\label{sec:limitations_summary}
+
+In keeping with rigorous academic integrity, the project is characterized as an exploratory research prototype rather than a clinically deployable medical device due to several documented boundaries:
+\begin{itemize}
+    \item \textbf{Uncalibrated Digitization:} The image-digitization heuristic operates on normalized pixel coordinates rather than calibrated physical voltages (millivolts) and paper speeds ($25\,\text{mm/s}$), rendering it susceptible to grid noise, text annotations, and user duration entry errors.
+    \item \textbf{Absence of Prospective Clinical Validation:} Model training was conducted on retrospective public databases (PhysioNet NSRDB and SDDB). The system has not undergone prospective evaluation on independent patient cohorts across clinical environments.
+    \item \textbf{Dual Architecture Ambiguity:} The coexistence of two unversioned pipelines (\code{app.py} and \code{main.py}) creates maintenance overhead and ambiguity regarding the canonical production model.
+    \item \textbf{Clinical Scope Boundary:} The system predicts autonomic pre-arrest deterioration and cannot diagnose acute coronary occlusion, myocardial infarction, or localized ischemic pathology.
+\end{itemize}
+
+\section{Future Scope}\label{sec:future_scope}
+
+To advance this prototype toward clinical relevance and production-grade software maturity, the following future enhancements are recommended:
+
+\subsection{1. Canonical Model Unification and Governance}
+The dual pipelines must be reconciled by formally benchmarking the static legacy model against the patient-relative pipeline under identical, leak-free validation splits. A single canonical model architecture should be selected, documented, and version-controlled with standardized dependency management.
+
+\subsection{2. Calibrated Grid-Aware Optical Digitization}
+The heuristic column-averaging digitizer should be upgraded to a calibrated computer-vision engine incorporating:
+\begin{itemize}
+    \item Deep-learning semantic segmentation (e.g., U-Net or SegNet) to segment the ECG trace away from background paper grids, text labels, and lead indicators.
+    \item Optical character recognition (OCR) and automated grid detection to identify standard $1\,\text{mm}$ grid squares, enabling physical calibration ($10\,\text{mm/mV}$ and $25\,\text{mm/s}$) and automated duration extraction.
+    \item Perspective correction and deskewing to support real-world camera photographs of paper rhythm strips.
+\end{itemize}
+
+\subsection{3. Multi-Lead Morphological Feature Integration}
+Extending the pipeline from single-lead rhythm analysis to full 12-lead vectorcardiography will enable simultaneous evaluation of ST-segment elevations, pathological Q-waves, and T-wave inversions, bridging the gap between autonomic pre-arrest prediction and true acute myocardial infarction detection.
+
+\subsection{4. Prospective Multi-Cohort Clinical Validation}
+Conducting prospective observational studies in emergency department triage units and intensive care wards to evaluate model sensitivity, specificity, and alarm precision on real-world continuous telemetry streams.
+
+\subsection{5. Enterprise MLOps and Containerized Deployment}
+Implementing automated unit testing suites (\code{pytest}), containerizing the runtime with Docker, establishing Continuous Integration (CI/CD) pipelines, and integrating real-time telemetry streaming (e.g., via WebSockets or MQTT) for continuous bedside risk monitoring.
