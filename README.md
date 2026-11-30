@@ -1,7 +1,7 @@
 # Detection of Heart Attack in Pre-Cardiac Arrest Cases
 ### ECG-Based Pre-Arrest Risk Prediction Using Machine Learning
 **Undergraduate Engineering Major Project Report**  
-*Department of Computer Science and Engineering, Srinivas Institute of Technology (SIT), Mangaluru*  
+*Department of Computer Science and Business Systems, Srinivas Institute of Technology (SIT), Mangaluru*  
 *Affiliated to Visvesvaraya Technological University (VTU), Belagavi (Academic Year 2026–27)*
 
 ---
@@ -14,8 +14,8 @@
 3. **Dhanush A** (USN: `4SNXXCS003`)
 4. **Vaishak Ratan Shetty** (USN: `4SNXXCS004`)
 
-**Project Guide & HOD:** Dr. Shrisha H.S., Professor  
-**Project Coordinator:** Prof. Deepthi  
+**Project Guide:** Schailesh Shetty S., Professor  
+**HOD:** Dr. Shrisha H.S.  
 **Principal:** Dr. Shrinivasa Mayya. D.  
 
 ---
